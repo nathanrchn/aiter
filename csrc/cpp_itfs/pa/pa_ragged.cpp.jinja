@@ -69,7 +69,7 @@ void {{func_name}}(void* out_ptr,
     constexpr int NTHR = 256;
     // Bound only the launch grid, never the workspace or reduction geometry.
     {% if version == 'STRIDED' %}
-    const int grid_partitions = max_num_partitions < 128 ? max_num_partitions : 128;
+    const int grid_partitions = max_num_partitions < 512 ? max_num_partitions : 512;
     {% else %}
     const int grid_partitions = max_num_partitions;
     {% endif %}
