@@ -1,4 +1,4 @@
-"""Compare opt-in STRIDED launches with GOLDEN arithmetic, bit for bit.
+"""Compare an opt-in launch/cache policy with GOLDEN arithmetic, bit for bit.
 
 This is an experiment gate, including replay after changing graph inputs. It
 does not replace model-level validation against an unchanged AITER revision.
@@ -52,6 +52,7 @@ def same_bits(a, b):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--variant", choices=("STRIDED", "STREAMING"), default="STRIDED")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     rows = []
@@ -96,7 +97,7 @@ def main():
                         dtype=torch.uint8,
                     )
                     outputs, graphs, times = {}, {}, {}
-                    for version in ("GOLDEN", "STRIDED"):
+                    for version in ("GOLDEN", args.variant):
                         os.environ["QKV_VERSION"] = version
                         out = torch.empty(batch, 24, 128, device="cuda", dtype=dtype)
                         work = partial(
@@ -124,7 +125,7 @@ def main():
                         graphs[version] = capture(work)
                         times[version] = measure(graphs[version])
                         outputs[version] = out
-                    exact = same_bits(outputs["GOLDEN"], outputs["STRIDED"])
+                    exact = same_bits(outputs["GOLDEN"], outputs[args.variant])
                     finite = all(
                         bool(torch.isfinite(x).all()) for x in outputs.values()
                     )
@@ -133,11 +134,12 @@ def main():
                     for graph in graphs.values():
                         graph.replay()
                     torch.cuda.synchronize()
-                    changed_exact = same_bits(outputs["GOLDEN"], outputs["STRIDED"])
+                    changed_exact = same_bits(outputs["GOLDEN"], outputs[args.variant])
                     finite &= all(
                         bool(torch.isfinite(x).all()) for x in outputs.values()
                     )
                     row = {
+                        "variant": args.variant,
                         "dtype": str(dtype),
                         "batch": batch,
                         "length": length,
@@ -147,7 +149,7 @@ def main():
                         "byte_identical": exact,
                         "changed_input_identical": changed_exact,
                         "median_ms": times,
-                        "speedup": times["GOLDEN"] / times["STRIDED"],
+                        "speedup": times["GOLDEN"] / times[args.variant],
                     }
                     rows.append(row)
                     (args.output / "results.json").write_text(
@@ -159,7 +161,7 @@ def main():
         r["finite"] and r["byte_identical"] and r["changed_input_identical"]
         for r in rows
     ):
-        raise RuntimeError("STRIDED attention fails exact-output acceptance")
+        raise RuntimeError(f"{args.variant} attention fails exact-output acceptance")
 
 
 if __name__ == "__main__":

@@ -12,7 +12,8 @@ template <typename scalar_t,
           int GQA_RATIO,
           int MTP,
           typename AttentionVariant,
-          bool SLIDING_WINDOW_ENABLED>
+          bool SLIDING_WINDOW_ENABLED,
+          bool NT_KV_LOAD = false>
 __inline__ __device__ void
 _paged_attention_kernel(const int* block_table_seq,
                         const int64_t query_loc,
@@ -202,10 +203,6 @@ _paged_attention_kernel(const int* block_table_seq,
         }
     }
 
-    // set to true to enable non temporal kv loads: has some benefit in very high
-    // batch size cases
-    constexpr bool NT_KV_LOAD = false;
-
     constexpr int KX     = 16 / sizeof(cache_t); // vLLM defines x as 16 Bytes of kv cache elements
     const cache_t* k_ptr = k_cache + wg_start_kv_head_idx * kv_head_stride;
 
@@ -314,8 +311,16 @@ _paged_attention_kernel(const int* block_table_seq,
                     static_cast<int64_t>(vphysical_block_number[vtoken_depth][vblock_depth]);
                 const cache_t* v_fetch_ptr = v_ptr2 + (vblock_number * kv_block_stride);
 
-                Vlocal[vtoken_depth][vhe_depth][vblock_depth] =
-                    *reinterpret_cast<const _B16x8*>(v_fetch_ptr);
+                if constexpr(NT_KV_LOAD)
+                {
+                    Vlocal[vtoken_depth][vhe_depth][vblock_depth] =
+                        load_ntmprl_16Byte(reinterpret_cast<const _B16x8*>(v_fetch_ptr));
+                }
+                else
+                {
+                    Vlocal[vtoken_depth][vhe_depth][vblock_depth] =
+                        *reinterpret_cast<const _B16x8*>(v_fetch_ptr);
+                }
             }
         }
     }
