@@ -58,7 +58,7 @@ def compile(
         alibi_enabled=alibi_enabled,
         logits_soft_cap_enabled=logits_soft_cap_enabled,
         func_name=func_name,
-        # choice: [GOLDEN, EXPERIMENTAL]. Classify original kernel and experimental kernel
+        # STRIDED uses GOLDEN arithmetic with a bounded, grid-stride partition launch.
         version=version,
     )
 

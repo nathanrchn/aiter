@@ -38,10 +38,13 @@ _paged_attention_kernel(const int* block_table_seq,
                         const float* k_scale_ptr,
                         const float* v_scale_ptr,
                         const AttentionVariant* variant,
-                        const int sliding_window = 0)
+                        const int sliding_window = 0,
+                        const int partition_idx_override = -1,
+                        const int max_num_partitions_override = 0)
 {
     const int seq_idx                = blockIdx.x;
-    const int partition_idx          = blockIdx.y;
+    const int partition_idx =
+        partition_idx_override >= 0 ? partition_idx_override : blockIdx.y;
     const int kv_head_idx            = blockIdx.z;
     constexpr int T_PAR_SIZE         = 256;
     constexpr int NWARPS             = NUM_THREADS / WARP_SIZE;
@@ -53,7 +56,8 @@ _paged_attention_kernel(const int* block_table_seq,
     const int lane16id               = laneid % 16;
     const int rowid                  = laneid / 16;
 
-    const int max_num_partitions         = gridDim.y;
+    const int max_num_partitions =
+        max_num_partitions_override > 0 ? max_num_partitions_override : gridDim.y;
     constexpr int MAX_ELEMENTS_PER_QUERY = DIVIDE_ROUND_UP(16, GQA_RATIO);
     constexpr int MTP_PER_THREAD         = DIVIDE_ROUND_UP(MTP, MAX_ELEMENTS_PER_QUERY);
 
