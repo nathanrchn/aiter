@@ -137,7 +137,11 @@ def main():
                 partial(paged_attention_ragged, out[1], query=q[:, 1], **kwargs),
             ]
             paired = partial(
-                paged_attention_ragged, packed_out, query=packed_q, **kwargs
+                paged_attention_ragged,
+                packed_out,
+                query=packed_q,
+                query_pairs=True,
+                **kwargs,
             )
 
             def sequential(works=singles):
@@ -146,7 +150,6 @@ def main():
 
             os.environ["QKV_VERSION"] = "GOLDEN"
             baseline_graph = capture(sequential)
-            os.environ["QKV_VERSION"] = "QUERY_PAIRS"
             candidate_graph = capture(paired)
 
             def compare(outputs=out, packed=packed_out, b=batch):

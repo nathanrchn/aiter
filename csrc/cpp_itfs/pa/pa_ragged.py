@@ -25,10 +25,11 @@ def compile(
     mtp: int = 1,
     logits_soft_cap_enabled: bool = False,
     func_name: str | None = None,
+    query_pairs: bool = False,
 ):
     import os
 
-    version = os.getenv("QKV_VERSION", "GOLDEN")
+    version = "QUERY_PAIRS" if query_pairs else os.getenv("QKV_VERSION", "GOLDEN")
     if version == "QUERY_PAIRS" and not (
         gqa_ratio == 12
         and head_size == 128
@@ -72,7 +73,8 @@ def compile(
         alibi_enabled=alibi_enabled,
         logits_soft_cap_enabled=logits_soft_cap_enabled,
         func_name=func_name,
-        # choice: [GOLDEN, EXPERIMENTAL]. Classify original kernel and experimental kernel
+        # QUERY_PAIRS packs two causal queries per KV head without changing
+        # the process-wide decode dispatch.
         version=version,
     )
 
@@ -99,6 +101,7 @@ def paged_attention_ragged(
     partition_size=256,
     mtp=1,
     q_scale=None,
+    query_pairs=False,
 ):
     import torch
 
@@ -160,6 +163,7 @@ def paged_attention_ragged(
         partition_size,
         mtp,
         bool(logits_soft_cap),
+        query_pairs=query_pairs,
     )
 
     alibi_slopes_ptr = (
