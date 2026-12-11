@@ -52,7 +52,7 @@ def same_bits(a, b):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--variant", choices=("STRIDED", "STREAMING"), default="STRIDED")
+    parser.add_argument("--variant", choices=("STRIDED", "STREAMING", "HEADS_FIRST"), default="STRIDED")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     rows = []
@@ -123,8 +123,11 @@ def main():
                             256,
                         )
                         graphs[version] = capture(work)
-                        times[version] = measure(graphs[version])
                         outputs[version] = out
+                    abba = [measure(graphs[v]) for v in
+                            ("GOLDEN", args.variant, args.variant, "GOLDEN")]
+                    times = {"GOLDEN": (abba[0] + abba[3]) / 2,
+                             args.variant: (abba[1] + abba[2]) / 2}
                     exact = same_bits(outputs["GOLDEN"], outputs[args.variant])
                     finite = all(
                         bool(torch.isfinite(x).all()) for x in outputs.values()
@@ -149,6 +152,7 @@ def main():
                         "byte_identical": exact,
                         "changed_input_identical": changed_exact,
                         "median_ms": times,
+                        "abba_ms": abba,
                         "speedup": times["GOLDEN"] / times[args.variant],
                     }
                     rows.append(row)

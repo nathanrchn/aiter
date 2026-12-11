@@ -73,9 +73,13 @@ void {{func_name}}(void* out_ptr,
     {% else %}
     const int grid_partitions = max_num_partitions;
     {% endif %}
+    {% if version == 'HEADS_FIRST' %}
+    dim3 grid(num_kv_heads, grid_partitions, num_seqs);
+    {% else %}
     dim3 grid(num_seqs, grid_partitions, num_kv_heads);
+    {% endif %}
     dim3 block(NTHR);
-    constexpr int VERSION_ID = {{"0" if version == 'GOLDEN' else "1" if version == 'EXPERIMENTAL' else "2" if version == 'STRIDED' else "3" if version == 'STREAMING' else "0"}};
+    constexpr int VERSION_ID = {{"0" if version == 'GOLDEN' else "1" if version == 'EXPERIMENTAL' else "2" if version == 'STRIDED' else "3" if version == 'STREAMING' else "4" if version == 'HEADS_FIRST' else "0"}};
  
     paged_attention_ll4mi_QKV_mfma16_kernel<VERSION_ID,
                                             {{dtype}},                       

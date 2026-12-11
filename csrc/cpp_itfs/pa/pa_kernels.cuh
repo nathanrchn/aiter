@@ -13,7 +13,8 @@ template <typename scalar_t,
           int MTP,
           typename AttentionVariant,
           bool SLIDING_WINDOW_ENABLED,
-          bool NT_KV_LOAD = false>
+          bool NT_KV_LOAD = false,
+          bool HEADS_FIRST = false>
 __inline__ __device__ void
 _paged_attention_kernel(const int* block_table_seq,
                         const int64_t query_loc,
@@ -43,10 +44,10 @@ _paged_attention_kernel(const int* block_table_seq,
                         const int partition_idx_override = -1,
                         const int max_num_partitions_override = 0)
 {
-    const int seq_idx                = blockIdx.x;
+    const int seq_idx                = HEADS_FIRST ? blockIdx.z : blockIdx.x;
     const int partition_idx =
         partition_idx_override >= 0 ? partition_idx_override : blockIdx.y;
-    const int kv_head_idx            = blockIdx.z;
+    const int kv_head_idx            = HEADS_FIRST ? blockIdx.x : blockIdx.z;
     constexpr int T_PAR_SIZE         = 256;
     constexpr int NWARPS             = NUM_THREADS / WARP_SIZE;
     constexpr int HEAD_LOOP          = DIVIDE_ROUND_UP(HEAD_SIZE, 128);
@@ -98,7 +99,7 @@ _paged_attention_kernel(const int* block_table_seq,
 
     const int wg_start_head_idx    = kv_head_idx * GQA_RATIO_PER_LOOP;
     const int wg_start_kv_head_idx = kv_head_idx;
-    const int total_num_heads      = gridDim.z * GQA_RATIO;
+    const int total_num_heads      = (HEADS_FIRST ? gridDim.x : gridDim.z) * GQA_RATIO;
 
     /// NOTICE: We don't support mask for this kernel, so just use a placeholder type/object here.
     using Mask = ck_tile::SimplifiedGenericAttentionMask</*IsMasking=*/false>;
