@@ -12,7 +12,8 @@ template <typename scalar_t,
           int GQA_RATIO,
           int MTP,
           typename AttentionVariant,
-          bool SLIDING_WINDOW_ENABLED>
+          bool SLIDING_WINDOW_ENABLED,
+          bool PACKED_QUERY_PAIRS = false>
 __inline__ __device__ void
 _paged_attention_kernel(const int* block_table_seq,
                         const int64_t query_loc,
@@ -483,6 +484,19 @@ _paged_attention_kernel(const int* block_table_seq,
         }
     }
 
+    // A packed pair groups the two queries inside each KV head's GQA lanes.
+    // Keep the original partition, MFMA and softmax reduction geometry. Only
+    // the first query's causal endpoint differs from the final KV length.
+    static_assert(!PACKED_QUERY_PAIRS ||
+                  (MTP == 1 && GQA_RATIO == 12 && !ALIBI_ENABLED &&
+                   !SLIDING_WINDOW_ENABLED));
+    int query_context_len = context_len * (warp_mtp_idx + 1);
+    if constexpr(PACKED_QUERY_PAIRS)
+    {
+        const int pair_position = (lane16id % GQA_RATIO) / (GQA_RATIO / 2);
+        query_context_len = context_len - 1 + pair_position;
+    }
+
     // calculate qk_max and exp_sum per warp and write to shared memory
     float qk_max[GQA_RATIO_LOOP][MTP_PER_THREAD]  = {{-FLT_MAX}};
     float exp_sum[GQA_RATIO_LOOP][MTP_PER_THREAD] = {{0.0f}};
@@ -496,7 +510,7 @@ _paged_attention_kernel(const int* block_table_seq,
                 const int local_token_idx = qkout_token_idx + token_depth * 16;
                 for(int i = 0; i < 4; i++)
                 {
-                    const float tmp = ((local_token_idx + i) < context_len * (warp_mtp_idx + 1))
+                    const float tmp = ((local_token_idx + i) < query_context_len)
                                           ? d_out[gqa_ratio_loop][mtp][token_depth][i]
                                           : -FLT_MAX;
                     qk_max[gqa_ratio_loop][mtp] = fmaxf(qk_max[gqa_ratio_loop][mtp], tmp);
@@ -514,7 +528,7 @@ _paged_attention_kernel(const int* block_table_seq,
                 const int local_token_idx = qkout_token_idx + token_depth * 16;
                 for(int i = 0; i < 4; i++)
                 {
-                    const float tmp = ((local_token_idx + i) < context_len * (warp_mtp_idx + 1))
+                    const float tmp = ((local_token_idx + i) < query_context_len)
                                           ? __expf(d_out[gqa_ratio_loop][mtp][token_depth][i] -
                                                    qk_max[gqa_ratio_loop][mtp])
                                           : 0.0f;

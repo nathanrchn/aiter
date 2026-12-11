@@ -29,6 +29,20 @@ def compile(
     import os
 
     version = os.getenv("QKV_VERSION", "GOLDEN")
+    if version == "QUERY_PAIRS" and not (
+        gqa_ratio == 12
+        and head_size == 128
+        and dtype == kv_dtype == out_dtype == "__hip_bfloat16"
+        and fp8_kv_dtype == "auto"
+        and block_size == 1
+        and partition_size == 256
+        and mtp == 1
+        and not alibi_enabled
+        and not logits_soft_cap_enabled
+    ):
+        raise ValueError(
+            "QUERY_PAIRS requires packed LFM3 BF16 query pairs and token-level KV"
+        )
     if version == "EXPERIMENTAL" and (head_size != 128 or kv_dtype != "__hip_bfloat16"):
         print(
             "EXPERIMENTAL pa_ragged kernel requires head_size=128 and kv_dtype=bf16. Fallback to original kernel"

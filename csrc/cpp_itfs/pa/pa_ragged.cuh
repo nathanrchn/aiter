@@ -91,9 +91,9 @@ __global__ __launch_bounds__(NUM_THREADS) void paged_attention_ll4mi_QKV_mfma16_
     const int64_t query_loc = static_cast<int64_t>(seq_idx * MTP);
     const int* block_table_seq = kv_page_indices + kv_indptr[seq_idx];
 
-    if constexpr (VERSION_ID == 0) // 0: GOLDEN VERSION
+    if constexpr (VERSION_ID == 0 || VERSION_ID == 2) // 2: causal packed query pairs
     {
-        _paged_attention_kernel<scalar_t, cache_t, KV_DTYPE, BLOCK_SIZE, HEAD_SIZE, NUM_THREADS, ALIBI_ENABLED, GQA_RATIO, MTP, AttentionVariant, false>
+        _paged_attention_kernel<scalar_t, cache_t, KV_DTYPE, BLOCK_SIZE, HEAD_SIZE, NUM_THREADS, ALIBI_ENABLED, GQA_RATIO, MTP, AttentionVariant, false, VERSION_ID == 2>
         (block_table_seq, query_loc, context_len, partition_start_token_idx, q, k_cache, v_cache, scale, alibi_slopes, q_stride, kv_block_stride, kv_head_stride, kv_seq_stride, exp_sums, max_logits, out, logits_soft_cap, logits_soft_cap_rcp, q_scale_ptr, k_scale_ptr, v_scale_ptr, variant, 0);
     }
     else // Experimental VERSION: head_dim 128
@@ -110,7 +110,8 @@ template <typename scalar_t,
           int NUM_THREADS,
           int PARTITION_SIZE,
           int NPAR_LOOPS,
-          bool ENABLE_LAST_PAGE_LENS>
+          bool ENABLE_LAST_PAGE_LENS,
+          int PAIR_QUERY_HEADS = 0>
 __global__ __launch_bounds__(NUM_THREADS) void paged_attention_ll4mi_reduce_kernel(
     OUTT* __restrict__ out,                    // [num_seqs, num_heads, head_size]
     const float* __restrict__ exp_sums,        // [num_seqs, num_heads,
@@ -138,6 +139,11 @@ __global__ __launch_bounds__(NUM_THREADS) void paged_attention_ll4mi_reduce_kern
     else
     {
         context_len = kv_indptr[seq_idx + 1] - kv_indptr[seq_idx];
+    }
+    if constexpr(PAIR_QUERY_HEADS > 0)
+    {
+        // Match the single-query reducer's partition count at boundaries.
+        context_len -= 1 - (head_idx % (2 * PAIR_QUERY_HEADS)) / PAIR_QUERY_HEADS;
     }
     const int64_t query_loc = static_cast<int64_t>(seq_idx * MTP);
     _paged_attention_ll4mi_reduce_kernel<scalar_t, OUTT, HEAD_SIZE, NUM_THREADS, PARTITION_SIZE, NPAR_LOOPS>(query_loc, context_len, out, exp_sums, max_logits, tmp_out, max_num_partitions, fp8_out_scale_ptr);
@@ -194,7 +200,8 @@ template <typename scalar_t,
           int NUM_THREADS,
           int PARTITION_SIZE,
           int NPAR_LOOPS,
-          bool ENABLE_LAST_PAGE_LENS>
+          bool ENABLE_LAST_PAGE_LENS,
+          int PAIR_QUERY_HEADS = 0>
 __global__ __launch_bounds__(NUM_THREADS) void paged_attention_ll4mi_reduce_kernel(
     OUTT* __restrict__ out,                    // [num_seqs, num_heads, head_size]
     const float* __restrict__ exp_sums,        // [num_seqs, num_heads,
